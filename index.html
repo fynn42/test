@@ -7,182 +7,88 @@
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.1.0/model-viewer.min.js"></script>
   <style>
     * { box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; margin: 0; }
-    body {
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
       overflow: hidden;
-      color: #202124;
-      background: #f1f1f1;
-      font: 13px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: transparent !important;
     }
-    .viewer { position: relative; width: 100%; height: 100%; min-height: 240px; }
+    .viewer {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 180px;
+      background: transparent;
+    }
     model-viewer {
       display: block;
       width: 100%;
       height: 100%;
-      background: transparent;
+      background: transparent !important;
       --poster-color: transparent;
-      --progress-bar-color: #555;
-      --progress-mask: #f1f1f1;
+      --progress-bar-color: currentColor;
+      --progress-mask: transparent;
     }
-    .toolbar {
-      position: absolute;
-      right: 14px;
-      bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px;
-      border: 1px solid #00000012;
-      border-radius: 9px;
-      background: #ffffffdf;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-    }
-    button {
-      min-width: 34px;
-      height: 32px;
-      padding: 0 10px;
-      border: 0;
-      border-radius: 6px;
-      color: #292929;
-      background: transparent;
-      font: inherit;
-      cursor: pointer;
-    }
-    button:hover { background: #0000000b; }
-    button[aria-pressed="true"] { background: #e9e9e9; }
-    .divider { width: 1px; height: 20px; background: #e5e5e5; }
-    .status {
-      position: absolute;
-      left: 14px;
-      bottom: 20px;
-      max-width: calc(100% - 220px);
-      color: #777;
-      font-size: 11px;
-      pointer-events: none;
-    }
-    .empty {
+    .message {
       position: absolute;
       inset: 0;
       display: grid;
       place-items: center;
-      padding: 24px;
-      color: #777;
+      padding: 20px;
+      color: #888;
+      font: 12px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       text-align: center;
       pointer-events: none;
     }
-    .empty[hidden] { display: none; }
-    input[type="file"] { display: none; }
-    body.dark { color: #f4f4f4; background: #202124; }
-    body.dark .toolbar { background: #292a2ddd; border-color: #ffffff18; }
-    body.dark button { color: #f4f4f4; }
-    body.dark button:hover, body.dark button[aria-pressed="true"] { background: #ffffff18; }
-    body.dark .divider { background: #ffffff20; }
-    body.dark .status, body.dark .empty { color: #aaa; }
-    @media (max-width: 420px) {
-      .toolbar { right: 8px; bottom: 8px; gap: 2px; }
-      .status { left: 9px; bottom: 17px; max-width: 42%; }
-      button { min-width: 30px; padding: 0 7px; }
-    }
+    .message[hidden] { display: none; }
   </style>
 </head>
 <body>
   <main class="viewer" id="viewer">
-    <div class="empty" id="empty">Add a public GLB URL using <code>?model=…</code></div>
-    <div class="status" id="status" aria-live="polite"></div>
-    <nav class="toolbar" aria-label="Viewer controls">
-      <button id="reset" type="button" title="Reset view" aria-label="Reset view">Reset</button>
-      <span class="divider"></span>
-      <button id="rotate" type="button" title="Auto-rotate" aria-label="Toggle auto-rotate" aria-pressed="false">Rotate</button>
-      <button id="theme" type="button" title="Toggle background" aria-label="Toggle background">◐</button>
-      <span class="divider"></span>
-      <button id="upload" type="button" title="Load a local GLB" aria-label="Load a local GLB">＋</button>
-      <input id="file" type="file" accept=".glb,model/gltf-binary">
-    </nav>
+    <div class="message" id="message" hidden></div>
   </main>
 
   <script>
-    const root = document.body;
     const host = document.getElementById('viewer');
-    const empty = document.getElementById('empty');
-    const status = document.getElementById('status');
-    const fileInput = document.getElementById('file');
-    let modelViewer = null;
-    let localObjectUrl = null;
-    let isRotating = false;
-
-    function setStatus(message) {
-      status.textContent = message;
-    }
-
-    function showModel(src, label = '') {
-      if (!src) return;
-      if (localObjectUrl && localObjectUrl !== src) {
-        URL.revokeObjectURL(localObjectUrl);
-        localObjectUrl = null;
-      }
-
-      if (modelViewer) modelViewer.remove();
-      modelViewer = document.createElement('model-viewer');
-      modelViewer.setAttribute('src', src);
-      modelViewer.setAttribute('alt', label || 'Interactive 3D model');
-      modelViewer.setAttribute('camera-controls', '');
-      modelViewer.setAttribute('touch-action', 'pan-y');
-      modelViewer.setAttribute('loading', 'eager');
-      modelViewer.setAttribute('reveal', 'auto');
-      modelViewer.setAttribute('shadow-intensity', '0.8');
-      modelViewer.setAttribute('exposure', '1');
-      modelViewer.setAttribute('interaction-prompt', 'auto');
-      if (isRotating) modelViewer.setAttribute('auto-rotate', '');
-
-      host.insertBefore(modelViewer, empty);
-      empty.hidden = true;
-      setStatus('Loading model…');
-
-      modelViewer.addEventListener('load', () => setStatus(''), { once: true });
-      modelViewer.addEventListener('error', () => {
-        setStatus('Could not load this model. Check the GLB URL and its access permissions.');
-        empty.hidden = false;
-        empty.textContent = 'Model could not be loaded';
-      }, { once: true });
-    }
-
+    const message = document.getElementById('message');
     const params = new URLSearchParams(window.location.search);
     const modelUrl = params.get('model');
-    if (modelUrl) showModel(modelUrl);
 
-    document.getElementById('reset').addEventListener('click', () => {
-      if (!modelViewer) return;
-      modelViewer.cameraOrbit = 'auto auto auto';
-      modelViewer.cameraTarget = 'auto auto auto';
-      modelViewer.fieldOfView = 'auto';
-    });
+    function showMessage(text) {
+      message.textContent = text;
+      message.hidden = false;
+    }
 
-    document.getElementById('rotate').addEventListener('click', (event) => {
-      isRotating = !isRotating;
-      event.currentTarget.setAttribute('aria-pressed', String(isRotating));
-      if (modelViewer) {
-        if (isRotating) modelViewer.setAttribute('auto-rotate', '');
-        else modelViewer.removeAttribute('auto-rotate');
-      }
-    });
-
-    document.getElementById('theme').addEventListener('click', () => {
-      root.classList.toggle('dark');
-    });
-
-    document.getElementById('upload').addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', (event) => {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
-      if (!file.name.toLowerCase().endsWith('.glb')) {
-        setStatus('Please choose a .glb file.');
+    function loadModel(src) {
+      if (!src) {
+        showMessage('No 3D model specified.');
         return;
       }
-      if (localObjectUrl) URL.revokeObjectURL(localObjectUrl);
-      localObjectUrl = URL.createObjectURL(file);
-      showModel(localObjectUrl, file.name);
-    });
+
+      const model = document.createElement('model-viewer');
+      model.setAttribute('src', src);
+      model.setAttribute('alt', 'Interactive 3D notebook model');
+      model.setAttribute('camera-controls', '');
+      model.setAttribute('auto-rotate', '');
+      model.setAttribute('auto-rotate-delay', '0');
+      model.setAttribute('rotation-per-second', '18deg');
+      model.setAttribute('touch-action', 'pan-y');
+      model.setAttribute('loading', 'eager');
+      model.setAttribute('reveal', 'auto');
+      model.setAttribute('shadow-intensity', '0.8');
+      model.setAttribute('exposure', '1');
+      model.setAttribute('interaction-prompt', 'none');
+      model.style.background = 'transparent';
+
+      model.addEventListener('error', () => {
+        showMessage('The 3D model could not be loaded. Check the model URL and file access settings.');
+      }, { once: true });
+
+      host.insertBefore(model, message);
+    }
+
+    loadModel(modelUrl);
   </script>
 </body>
 </html>
