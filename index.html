@@ -12,23 +12,23 @@
       height: 100%;
       margin: 0;
       overflow: hidden;
-      background: transparent !important;
+      background: #111010;
     }
     .viewer {
       position: relative;
       width: 100%;
       height: 100%;
       min-height: 180px;
-      background: transparent;
+      background: #111010;
     }
     model-viewer {
       display: block;
       width: 100%;
       height: 100%;
-      background: transparent !important;
-      --poster-color: transparent;
-      --progress-bar-color: currentColor;
-      --progress-mask: transparent;
+      background: #111010;
+      --poster-color: #111010;
+      --progress-bar-color: #777;
+      --progress-mask: #111010;
     }
     .message {
       position: absolute;
@@ -71,15 +71,15 @@
       model.setAttribute('alt', 'Interactive 3D notebook model');
       model.setAttribute('camera-controls', '');
       model.setAttribute('auto-rotate', '');
-      model.setAttribute('auto-rotate-delay', '0');
-      model.setAttribute('rotation-per-second', '18deg');
+      model.setAttribute('auto-rotate-delay', '6000');
+      model.setAttribute('rotation-per-second', '-8deg');
       model.setAttribute('touch-action', 'pan-y');
       model.setAttribute('loading', 'eager');
       model.setAttribute('reveal', 'auto');
       model.setAttribute('shadow-intensity', '0.8');
       model.setAttribute('exposure', '1');
       model.setAttribute('interaction-prompt', 'none');
-      model.style.background = 'transparent';
+      model.style.background = '#111010';
 
       model.addEventListener('error', () => {
         showMessage('The 3D model could not be loaded. Check the model URL and file access settings.');
