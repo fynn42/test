@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notebook 3D Viewer</title>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.1.0/model-viewer.min.js"></script>
+<style>
+:root{--ink:#202124;--muted:#70757a;--line:#e6e7e9;--paper:#fff;--soft:#f7f7f8;--accent:#202124}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:34px 28px 64px}.top{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:18px}
+.brand{font-size:15px;font-weight:650;letter-spacing:-.02em}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:4px 8px;border-radius:20px}
+h1{font-size:clamp(27px,4vw,38px);letter-spacing:-.045em;line-height:1.1;margin:38px 0 9px;font-weight:650}.intro{color:var(--muted);margin:0 0 28px;max-width:620px}
+.upload{border:1px dashed #b9bbc0;border-radius:12px;background:#fafafa;padding:27px;text-align:center;cursor:pointer;transition:.15s}
+.upload.drag{background:#f0f1f2;border-color:#555}.upload strong{display:block;font-size:15px;margin-bottom:3px}.upload span{color:var(--muted);font-size:12px}
+.upload button,.btn{border:1px solid var(--line);background:#fff;border-radius:7px;padding:9px 13px;font:inherit;cursor:pointer}.upload button{margin-top:14px;background:#202124;color:#fff;border-color:#202124}
+input[type=file]{display:none}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:18px;margin-top:20px;align-items:start}
+.stage{border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#f1f1f1;position:relative}
+model-viewer{display:block;width:100%;height:480px;--poster-color:transparent;background:transparent}
+.empty{height:480px;display:flex;align-items:center;justify-content:center;color:#858585;text-align:center;padding:24px}.empty[hidden],[hidden]{display:none!important}
+.empty .cube{font-size:32px;display:block;margin-bottom:9px}
+.modelname{position:absolute;left:14px;top:12px;background:#ffffffd9;border:1px solid #ffffff80;border-radius:6px;padding:5px 9px;font-size:11px;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side{border:1px solid var(--line);border-radius:11px;padding:16px}.side h2{font-size:13px;margin:0 0 14px;font-weight:650}
+.group{padding:13px 0;border-top:1px solid var(--line)}.group:first-of-type{border-top:0;padding-top:0}
+.label{font-size:11px;color:var(--muted);display:block;margin-bottom:8px}
+.segment{display:flex;gap:5px}.segment button{flex:1;padding:7px 4px;font-size:11px;border:1px solid var(--line);border-radius:6px;background:white;cursor:pointer}.segment button.active{background:#202124;color:white;border-color:#202124}
+.toggle{display:flex;align-items:center;justify-content:space-between;font-size:12px}.toggle input{accent-color:#202124}
+select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:white;font:inherit;font-size:12px}
+.status{font-size:11px;color:var(--muted);margin-top:12px;min-height:16px}
+.details{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;color:var(--muted);font-size:11px}
+.bottom{margin-top:36px;border-top:1px solid var(--line);padding-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.bottom h2{font-size:14px;margin:0 0 7px}.bottom p{font-size:12px;color:var(--muted);margin:0 0 12px}
+textarea{width:100%;min-height:88px;border:1px solid var(--line);border-radius:7px;padding:10px;font:11px/1.5 ui-monospace,monospace;resize:vertical}
+.btn.dark{background:#202124;color:white;border-color:#202124}.btn:disabled{opacity:.4;cursor:not-allowed}
+.note{font-size:11px;color:var(--muted);margin-top:9px}
+@media(max-width:760px){.wrap{padding:22px 16px 44px}.workspace{grid-template-columns:1fr}.side{order:2}.bottom{grid-template-columns:1fr}model-viewer,.empty{height:380px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><div class="brand">Notebook Viewer</div><div class="tag">LOCAL · BROWSER</div></header>
+<h1>View your 3D model.</h1>
+<p class="intro">Upload a GLB file to preview it in an interactive 3D viewer. Nothing is uploaded to a server — your model stays in this browser session.</p>
+<label class="upload" id="drop">
+  <strong>Drop your GLB file here</strong>
+  <span>or choose a file from your computer · GLB</span><br>
+  <button type="button" id="choose">Choose 3D file</button>
+  <input id="file" type="file" accept=".glb,model/gltf-binary">
+</label>
+<div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+  <input id="modelurl" type="url" placeholder="Or paste a public .glb URL…" style="flex:1;min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:7px;font:12px inherit">
+  <button class="btn dark" id="loadurl" type="button">Load URL</button>
+</div>
+<div class="note">Automatic loading is supported with this viewer URL format: <code>?model=PUBLIC_GLB_URL</code>.</div>
+<div class="workspace">
+  <div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty"><div><span class="cube">◇</span>Upload a GLB to start viewing</div></div>
+      <div class="modelname" id="modelname" hidden></div>
+    </div>
+    <div class="details"><span id="filename">No model loaded</span><span id="filesize"></span></div>
+  </div>
+  <aside class="side">
+    <h2>Viewer settings</h2>
+    <div class="group">
+      <span class="label">Background</span>
+      <div class="segment"><button class="active" data-bg="light">Light</button><button data-bg="dark">Dark</button></div>
+    </div>
+    <div class="group">
+      <label class="toggle">Auto-rotate <input id="rotate" type="checkbox"></label>
+    </div>
+    <div class="group">
+      <span class="label">Viewer height</span>
+      <div class="segment"><button data-height="360">360</button><button class="active" data-height="480">480</button><button data-height="600">600</button></div>
+    </div>
+    <div class="group">
+      <label class="toggle">Camera controls <input id="controls" type="checkbox" checked></label>
+    </div>
+    <div class="group">
+      <button class="btn" id="reset" style="width:100%">Reset view</button>
+    </div>
+    <div class="status" id="status">Ready for a GLB file.</div>
+  </aside>
+</div>
+<div class="bottom">
+  <section>
+    <h2>Export a viewer page</h2>
+    <p>Creates a standalone HTML viewer with your model embedded in it. You can host that file on a web server and embed its URL in another site.</p>
+    <button class="btn dark" id="export" disabled>Download viewer HTML</button>
+    <div class="note">The exported file contains the model data, so its size can be large.</div>
+  </section>
+  <section>
+    <h2>Embed code</h2>
+    <p>An iframe needs a public URL. Enter the URL after you have hosted the exported viewer page.</p>
+    <input id="publicurl" placeholder="https://your-site.com/notebook-viewer.html" style="width:100%;padding:9px;border:1px solid var(--line);border-radius:7px;margin-bottom:8px;font:12px inherit">
+    <textarea id="embed" readonly placeholder="Your iframe code will appear here…"></textarea>
+    <button class="btn" id="copy" style="margin-top:8px" disabled>Copy embed code</button>
+    <div class="note">This local version does not create public share links by itself. That requires online file hosting and a small backend.</div>
+  </section>
+</div>
+</div>
+<script>
+const fileInput=document.getElementById('file'),drop=document.getElementById('drop'),stage=document.getElementById('stage'),empty=document.getElementById('empty'),statusEl=document.getElementById('status');
+let modelUrl=null,modelFile=null,viewer=null,bg='light',height=480;
+function setStatus(s){statusEl.textContent=s}
+function loadRemote(url, name){
+ if(!url)return;
+ try { new URL(url); } catch(e) { setStatus('Please enter a valid public URL.'); return; }
+ if(!/^https?:\\/\\//i.test(url)){setStatus('The model URL must start with http:// or https://');return}
+ if(modelUrl && modelUrl.startsWith('blob:'))URL.revokeObjectURL(modelUrl);
+ modelFile=null; modelUrl=url; empty.hidden=true;
+ if(viewer)viewer.remove();
+ viewer=document.createElement('model-viewer');
+ viewer.setAttribute('src',url);viewer.setAttribute('camera-controls','');viewer.setAttribute('touch-action','pan-y');
+ viewer.setAttribute('shadow-intensity','1');viewer.setAttribute('exposure','1');
+ viewer.style.height=height+'px';viewer.style.background=bg==='light'?'#f1f1f1':'#202124';
+ if(document.getElementById('rotate').checked)viewer.setAttribute('auto-rotate','');
+ if(!document.getElementById('controls').checked)viewer.removeAttribute('camera-controls');
+ stage.appendChild(viewer);
+ const displayName=name || decodeURIComponent(url.split('/').pop().split('?')[0]) || 'Remote GLB model';
+ document.getElementById('modelname').hidden=false;document.getElementById('modelname').textContent=displayName;
+ document.getElementById('filename').textContent=displayName;
+ document.getElementById('filesize').textContent='Remote model';
+ document.getElementById('export').disabled=true;
+ setStatus('Loading model from URL…');
+ viewer.addEventListener('load',()=>setStatus('Model loaded. Drag to rotate · scroll to zoom.'),{once:true});
+ viewer.addEventListener('error',()=>setStatus('Could not load model. Check the URL and that its host allows CORS access.'),{once:true});
+}
+function loadFile(file){
+ if(!file)return;
+ if(!file.name.toLowerCase().endsWith('.glb')){setStatus('Please choose a .glb file.');return}
+ if(modelUrl && modelUrl.startsWith('blob:'))URL.revokeObjectURL(modelUrl);
+ modelFile=file;modelUrl=URL.createObjectURL(file);
+ empty.hidden=true;
+ if(viewer)viewer.remove();
+ viewer=document.createElement('model-viewer');
+ viewer.setAttribute('src',modelUrl);viewer.setAttribute('camera-controls','');viewer.setAttribute('touch-action','pan-y');
+ viewer.setAttribute('shadow-intensity','1');viewer.setAttribute('exposure','1');
+ viewer.style.height=height+'px';viewer.style.background=bg==='light'?'#f1f1f1':'#202124';
+ if(document.getElementById('rotate').checked)viewer.setAttribute('auto-rotate','');
+ if(!document.getElementById('controls').checked)viewer.removeAttribute('camera-controls');
+ stage.appendChild(viewer);
+ document.getElementById('modelname').hidden=false;document.getElementById('modelname').textContent=file.name;
+ document.getElementById('filename').textContent=file.name;
+ document.getElementById('filesize').textContent=(file.size/1024/1024).toFixed(2)+' MB';
+ document.getElementById('export').disabled=false;
+ setStatus('Model loaded. Drag to rotate · scroll to zoom.');
+ viewer.addEventListener('error',()=>setStatus('Could not load this model. Check that the GLB is valid.'),{once:true});
+}
+document.getElementById('choose').onclick=()=>fileInput.click();
+fileInput.onchange=e=>loadFile(e.target.files[0]);
+document.getElementById('loadurl').onclick=()=>loadRemote(document.getElementById('modelurl').value.trim());
+document.getElementById('modelurl').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('loadurl').click()});
+const initialModel=new URLSearchParams(location.search).get('model');
+if(initialModel){document.getElementById('modelurl').value=initialModel;loadRemote(initialModel);}
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('drag')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('drag'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag');loadFile(e.dataTransfer.files[0])});
+document.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{
+ bg=b.dataset.bg;document.querySelectorAll('[data-bg]').forEach(x=>x.classList.toggle('active',x===b));
+ stage.style.background=bg==='light'?'#f1f1f1':'#202124';if(viewer)viewer.style.background=bg==='light'?'#f1f1f1':'#202124';
+});
+document.querySelectorAll('[data-height]').forEach(b=>b.onclick=()=>{
+ height=Number(b.dataset.height);document.querySelectorAll('[data-height]').forEach(x=>x.classList.toggle('active',x===b));
+ if(viewer)viewer.style.height=height+'px';if(empty)empty.style.height=height+'px';
+});
+document.getElementById('rotate').onchange=e=>{if(viewer)e.target.checked?viewer.setAttribute('auto-rotate',''):viewer.removeAttribute('auto-rotate')};
+document.getElementById('controls').onchange=e=>{if(viewer)e.target.checked?viewer.setAttribute('camera-controls',''):viewer.removeAttribute('camera-controls')};
+document.getElementById('reset').onclick=()=>{if(viewer){viewer.cameraOrbit='auto auto auto';viewer.fieldOfView='auto'}};
+document.getElementById('export').onclick=()=>{
+ if(!modelFile)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  const data=reader.result;
+  const exported=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.1.0/model-viewer.min.js"><\/script><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}model-viewer{width:100%;height:100%;background:${bg==='light'?'#f1f1f1':'#202124'}}<\/style></head><body><model-viewer src="${data}" camera-controls ${document.getElementById('rotate').checked?'auto-rotate':''} shadow-intensity="1" exposure="1" ar></model-viewer></body></html>`;
+  const blob=new Blob([exported],{type:'text/html'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=(modelFile.name.replace(/\.glb$/i,'')||'model')+'-viewer.html';a.click();URL.revokeObjectURL(url);
+  setStatus('Standalone viewer page downloaded.');
+ };
+ reader.readAsDataURL(modelFile);
+};
+const publicurl=document.getElementById('publicurl'),embed=document.getElementById('embed'),copy=document.getElementById('copy');
+publicurl.oninput=()=>{
+ const u=publicurl.value.trim();
+ if(/^https?:\/\//i.test(u)){
+ const modelParam=modelUrl && !modelUrl.startsWith('blob:') ? '?model='+encodeURIComponent(modelUrl) : '';
+ embed.value=`<iframe src="${u}${modelParam}" width="100%" height="${height}" frameborder="0" allow="fullscreen; xr-spatial-tracking" loading="lazy"></iframe>`;
+ copy.disabled=false
+}
+ else{embed.value='';copy.disabled=true}
+};
+document.querySelectorAll('[data-height]').forEach(b=>b.addEventListener('click',()=>{if(publicurl.value.trim())publicurl.dispatchEvent(new Event('input'))}));
+copy.onclick=async()=>{await navigator.clipboard.writeText(embed.value);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy embed code',1400)};
+</script>
+</body></html>
