@@ -8,66 +8,31 @@
   <script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
   <style>
     * { box-sizing: border-box; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      overflow: hidden;
-      background: transparent;
-    }
-    .viewer {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      min-height: 180px;
-      background: transparent;
-    }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:transparent; }
+    .viewer { position:relative; width:100%; height:100%; min-height:180px; background:transparent; }
     model-viewer {
-      display: block;
-      width: 100%;
-      height: 100%;
-      background: transparent;
-      --poster-color: transparent;
-      --progress-bar-color: #777;
-      --progress-mask: transparent;
+      display:block; width:100%; height:100%; background:transparent;
+      --poster-color:transparent; --progress-bar-color:#777; --progress-mask:transparent;
     }
     .message {
-      position: absolute;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-      color: #888;
-      font: 12px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      text-align: center;
-      pointer-events: none;
+      position:absolute; inset:0; display:grid; place-items:center; padding:20px;
+      color:#888; font:12px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      text-align:center; pointer-events:none;
     }
-    .message[hidden] { display: none; }
+    .message[hidden] { display:none; }
     .export-ui {
-      position: absolute;
-      right: 12px;
-      bottom: 12px;
-      z-index: 5;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      font: 11px/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      position:absolute; right:12px; bottom:12px; z-index:5; display:flex; align-items:center;
+      gap:9px; font:11px/1.3 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     }
     .export-button {
-      appearance: none;
-      border: 1px solid rgba(128,128,128,.45);
-      border-radius: 6px;
-      padding: 8px 11px;
-      color: #777;
-      background: rgba(255,255,255,.82);
-      font: inherit;
-      cursor: pointer;
-      backdrop-filter: blur(8px);
+      appearance:none; border:1px solid rgba(128,128,128,.45); border-radius:6px;
+      padding:8px 11px; color:#777; background:rgba(255,255,255,.82); font:inherit;
+      cursor:pointer; backdrop-filter:blur(8px);
     }
-    .export-button:hover { color: #222; border-color: #888; }
-    .export-button:disabled { opacity: .55; cursor: wait; }
-    .export-status { color: #888; text-shadow: 0 1px 3px rgba(255,255,255,.8); }
-    .export-status[hidden] { display: none; }
+    .export-button:hover { color:#222; border-color:#888; }
+    .export-button:disabled { opacity:.55; cursor:wait; }
+    .export-status { color:#888; text-shadow:0 1px 3px rgba(255,255,255,.8); }
+    .export-status[hidden] { display:none; }
   </style>
 </head>
 <body>
@@ -75,7 +40,7 @@
     <div class="message" id="message" hidden></div>
     <div class="export-ui" id="exportUI" hidden>
       <span class="export-status" id="exportStatus" hidden></span>
-      <button class="export-button" id="exportButton" type="button">Export GIF</button>
+      <button class="export-button" id="exportButton" type="button">Export GIF · HQ</button>
     </div>
   </main>
   <script>
@@ -87,13 +52,23 @@
     const exportButton = document.getElementById('exportButton');
     const exportStatus = document.getElementById('exportStatus');
 
+    const GIF_SETTINGS = {
+      maxDimension: 1200,
+      frameCount: 120,
+      frameDelay: 200,
+      quality: 1
+    };
+
     function showMessage(text) {
       message.textContent = text;
       message.hidden = false;
     }
 
-    function waitForFrame() {
-      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    function waitForFrames(count = 3) {
+      return new Promise(resolve => {
+        const next = () => count-- <= 0 ? resolve() : requestAnimationFrame(next);
+        requestAnimationFrame(next);
+      });
     }
 
     function setStatus(text) {
@@ -105,26 +80,74 @@
       const workerURL = 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js';
       const response = await fetch(workerURL);
       if (!response.ok) throw new Error('The GIF encoder worker could not be loaded.');
-      const workerSource = await response.text();
-      return URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+      return URL.createObjectURL(new Blob([await response.text()], { type:'text/javascript' }));
     }
 
-    async function captureFrame(model, outputCanvas, theta, phi, radius) {
+    function waitForModelLoad(model) {
+      if (model.loaded) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        model.addEventListener('load', resolve, { once:true });
+        model.addEventListener('error', () => reject(new Error('The high-resolution export model could not be loaded.')), { once:true });
+      });
+    }
+
+    async function createExportModel(sourceModel, width, height, orbit, target) {
+      const dpr = window.devicePixelRatio || 1;
+      const exportModel = document.createElement('model-viewer');
+      const attrsToCopy = [
+        'src', 'alt', 'field-of-view', 'shadow-intensity', 'shadow-softness',
+        'exposure', 'environment-image', 'skybox-image', 'tone-mapping',
+        'orientation', 'scale', 'ar', 'disable-tap'
+      ];
+
+      for (const attr of attrsToCopy) {
+        const value = sourceModel.getAttribute(attr);
+        if (value !== null) exportModel.setAttribute(attr, value);
+      }
+
+      exportModel.setAttribute('camera-orbit', orbit.toString());
+      exportModel.setAttribute('camera-target', target.toString());
+      exportModel.setAttribute('loading', 'eager');
+      exportModel.setAttribute('reveal', 'auto');
+      exportModel.setAttribute('interaction-prompt', 'none');
+      exportModel.setAttribute('minimum-render-scale', '1');
+      exportModel.style.cssText = [
+        'position:fixed',
+        'left:0',
+        'top:0',
+        'z-index:-1',
+        'opacity:0.01',
+        'pointer-events:none',
+        `width:${width / dpr}px`,
+        `height:${height / dpr}px`,
+        'background:transparent'
+      ].join(';');
+
+      const loaded = waitForModelLoad(exportModel);
+      document.body.appendChild(exportModel);
+      await loaded;
+      await waitForFrames(4);
+      return exportModel;
+    }
+
+    async function captureFrame(model, theta, phi, radius, target) {
+      model.cameraTarget = target.toString();
       model.cameraOrbit = `${theta}rad ${phi}rad ${radius}m`;
       model.jumpCameraToGoal();
-      await waitForFrame();
+      await waitForFrames(3);
 
-      const pngBlob = await model.toBlob({ mimeType: 'image/png' });
-      const bitmap = await createImageBitmap(pngBlob);
-      const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
-      ctx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
-      ctx.drawImage(bitmap, 0, 0, outputCanvas.width, outputCanvas.height);
+      const blob = await model.toBlob({ mimeType:'image/png' });
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d', { willReadFrequently:true });
+      ctx.drawImage(bitmap, 0, 0);
       bitmap.close();
 
-      // GIF supports binary transparency only. Use a reserved key color
-      // for transparent pixels so the model keeps a transparent background.
-      const image = ctx.getImageData(0, 0, outputCanvas.width, outputCanvas.height);
+      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const pixels = image.data;
+      // GIF has binary transparency. Reserve a key color for fully transparent pixels.
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i + 3] < 128) {
           pixels[i] = 0;
@@ -134,55 +157,67 @@
         pixels[i + 3] = 255;
       }
       ctx.putImageData(image, 0, 0);
+      return canvas;
     }
 
-    async function exportRotation(model) {
+    async function exportRotation(sourceModel) {
       if (!window.GIF) throw new Error('The GIF encoder did not load. Please reload the page and try again.');
-      if (!model.loaded) throw new Error('Wait until the 3D model has finished loading.');
+      if (!sourceModel.loaded) throw new Error('Wait until the 3D model has finished loading.');
 
       exportButton.disabled = true;
-      exportButton.textContent = 'Preparing…';
-      setStatus('Preparing transparent GIF');
+      exportButton.textContent = 'Preparing HQ export…';
+      setStatus('Preparing high-resolution render');
 
-      const previousAutoRotate = model.hasAttribute('auto-rotate');
-      const previousOrbit = model.getCameraOrbit();
-      const bounds = model.getBoundingClientRect();
-      const scale = 480 / Math.max(bounds.width, bounds.height);
-      const width = Math.max(1, Math.round(bounds.width * scale));
-      const height = Math.max(1, Math.round(bounds.height * scale));
-      const frameCount = 48;
-      const frameDelay = 100;
-      const outputCanvas = document.createElement('canvas');
-      outputCanvas.width = width;
-      outputCanvas.height = height;
+      const previousMinScale = customElements.get('model-viewer').minimumRenderScale;
+      const previousAutoRotate = sourceModel.hasAttribute('auto-rotate');
+      const orbit = sourceModel.getCameraOrbit();
+      const target = sourceModel.getCameraTarget();
+      const bounds = sourceModel.getBoundingClientRect();
+      const aspect = Math.max(0.1, bounds.width / Math.max(1, bounds.height));
+      const width = aspect >= 1 ? GIF_SETTINGS.maxDimension : Math.round(GIF_SETTINGS.maxDimension * aspect);
+      const height = aspect >= 1 ? Math.round(GIF_SETTINGS.maxDimension / aspect) : GIF_SETTINGS.maxDimension;
+      let exportModel = null;
       let workerBlobURL = null;
 
       try {
-        model.removeAttribute('auto-rotate');
-        model.cameraOrbit = previousOrbit.toString();
-        model.jumpCameraToGoal();
-        await waitForFrame();
+        sourceModel.removeAttribute('auto-rotate');
+        customElements.get('model-viewer').minimumRenderScale = 1;
+        await waitForFrames(2);
+
+        exportModel = await createExportModel(sourceModel, width, height, orbit, target);
+        const firstCanvas = await captureFrame(exportModel, orbit.theta, orbit.phi, orbit.radius, target);
+        const actualWidth = firstCanvas.width;
+        const actualHeight = firstCanvas.height;
+        const outputCanvas = document.createElement('canvas');
+        outputCanvas.width = actualWidth;
+        outputCanvas.height = actualHeight;
+        const outputCtx = outputCanvas.getContext('2d', { willReadFrequently:true });
+        outputCtx.drawImage(firstCanvas, 0, 0);
 
         workerBlobURL = await loadWorkerAsBlob();
         const gif = new GIF({
-          workers: 2,
+          workers: 4,
           workerScript: workerBlobURL,
-          width,
-          height,
-          quality: 8,
+          width: actualWidth,
+          height: actualHeight,
+          quality: GIF_SETTINGS.quality,
           repeat: 0,
           transparent: 0x00ff01,
-          dither: false
+          dither: 'FloydSteinberg-serpentine'
         });
+        gif.addFrame(outputCanvas, { delay:GIF_SETTINGS.frameDelay, copy:true });
 
-        for (let frame = 0; frame < frameCount; frame++) {
-          const theta = previousOrbit.theta + (Math.PI * 2 * frame / frameCount);
-          await captureFrame(model, outputCanvas, theta, previousOrbit.phi, previousOrbit.radius);
-          gif.addFrame(outputCanvas, { delay: frameDelay, copy: true });
-          setStatus(`Capturing frames ${frame + 1}/${frameCount}`);
+        for (let frame = 1; frame < GIF_SETTINGS.frameCount; frame++) {
+          const theta = orbit.theta + (Math.PI * 2 * frame / GIF_SETTINGS.frameCount);
+          const canvas = await captureFrame(exportModel, theta, orbit.phi, orbit.radius, target);
+          outputCtx.clearRect(0, 0, actualWidth, actualHeight);
+          outputCtx.drawImage(canvas, 0, 0, actualWidth, actualHeight);
+          gif.addFrame(outputCanvas, { delay:GIF_SETTINGS.frameDelay, copy:true });
+          setStatus(`Capturing high-quality frames ${frame + 1}/${GIF_SETTINGS.frameCount}`);
+          exportButton.textContent = `Rendering ${Math.round((frame + 1) / GIF_SETTINGS.frameCount * 100)}%`;
         }
 
-        setStatus('Encoding GIF…');
+        setStatus('Encoding high-quality GIF…');
         exportButton.textContent = 'Encoding…';
         const gifBlob = await new Promise((resolve, reject) => {
           gif.on('finished', resolve);
@@ -194,20 +229,22 @@
         const downloadURL = URL.createObjectURL(gifBlob);
         const link = document.createElement('a');
         link.href = downloadURL;
-        link.download = 'notebook-rotation-transparent.gif';
+        link.download = 'notebook-rotation-HQ-transparent.gif';
         document.body.appendChild(link);
         link.click();
         link.remove();
-        setTimeout(() => URL.revokeObjectURL(downloadURL), 10000);
-        setStatus('GIF saved');
+        setTimeout(() => URL.revokeObjectURL(downloadURL), 15000);
+        setStatus(`Saved · ${(gifBlob.size / 1024 / 1024).toFixed(1)} MB · ${actualWidth}×${actualHeight}px · 24 sec`);
       } finally {
-        model.cameraOrbit = previousOrbit.toString();
-        model.jumpCameraToGoal();
-        if (previousAutoRotate) model.setAttribute('auto-rotate', '');
+        if (exportModel) exportModel.remove();
+        customElements.get('model-viewer').minimumRenderScale = previousMinScale;
+        sourceModel.cameraOrbit = orbit.toString();
+        sourceModel.jumpCameraToGoal();
+        if (previousAutoRotate) sourceModel.setAttribute('auto-rotate', '');
         if (workerBlobURL) URL.revokeObjectURL(workerBlobURL);
         exportButton.disabled = false;
-        exportButton.textContent = 'Export GIF';
-        setTimeout(() => setStatus(''), 3500);
+        exportButton.textContent = 'Export GIF · HQ';
+        setTimeout(() => setStatus(''), 7000);
       }
     }
 
@@ -234,10 +271,10 @@
       model.setAttribute('interaction-prompt', 'none');
       model.style.background = 'transparent';
 
-      model.addEventListener('load', () => { exportUI.hidden = false; }, { once: true });
+      model.addEventListener('load', () => { exportUI.hidden = false; }, { once:true });
       model.addEventListener('error', () => {
         showMessage('The 3D model could not be loaded. Check the model URL and file access settings.');
-      }, { once: true });
+      }, { once:true });
 
       exportButton.addEventListener('click', async () => {
         try {
@@ -246,8 +283,8 @@
           console.error(error);
           setStatus(error.message || 'GIF export failed');
           exportButton.disabled = false;
-          exportButton.textContent = 'Export GIF';
-          setTimeout(() => setStatus(''), 5000);
+          exportButton.textContent = 'Export GIF · HQ';
+          setTimeout(() => setStatus(''), 7000);
         }
       });
 
