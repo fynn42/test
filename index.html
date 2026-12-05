@@ -136,6 +136,10 @@
       exportModel.setAttribute('loading', 'eager');
       exportModel.setAttribute('reveal', 'auto');
       exportModel.setAttribute('interaction-prompt', 'none');
+      // Keep the camera fixed and rotate the model on its own turntable.
+      exportModel.setAttribute('auto-rotate', '');
+      exportModel.setAttribute('auto-rotate-delay', '0');
+      exportModel.setAttribute('rotation-per-second', '0deg');
       exportModel.style.cssText = [
         'position:fixed', 'left:0', 'top:0', 'z-index:-1', 'opacity:0.01',
         'pointer-events:none', `width:${width / dpr}px`,
@@ -149,10 +153,9 @@
       return exportModel;
     }
 
-    async function captureFrame(model, theta, phi, radius, target, canvas, context, bg) {
-      model.cameraTarget = target.toString();
-      model.cameraOrbit = `${theta}rad ${phi}rad ${radius}m`;
-      model.jumpCameraToGoal();
+    async function captureFrame(model, turntableAngle, canvas, context, bg) {
+      // resetTurntableRotation rotates the model while the camera remains fixed.
+      model.resetTurntableRotation(turntableAngle);
       await waitForFrames(2);
 
       const blob = await model.toBlob({ mimeType:'image/png' });
@@ -188,6 +191,7 @@
       const previousAutoRotate = sourceModel.hasAttribute('auto-rotate');
       const orbit = sourceModel.getCameraOrbit();
       const target = sourceModel.getCameraTarget();
+      const startingTurntableAngle = sourceModel.turntableRotation;
       const bounds = sourceModel.getBoundingClientRect();
       const aspect = Math.max(0.1, bounds.width / Math.max(1, bounds.height));
       const width = even(aspect >= 1 ? EXPORT_SETTINGS.maxDimension : EXPORT_SETTINGS.maxDimension * aspect);
@@ -230,8 +234,8 @@
 
         const frameCount = EXPORT_SETTINGS.duration * EXPORT_SETTINGS.fps;
         for (let frame = 0; frame < frameCount; frame++) {
-          const theta = orbit.theta + (Math.PI * 2 * frame / frameCount);
-          await captureFrame(exportModel, theta, orbit.phi, orbit.radius, target, canvas, context, bg);
+          const turntableAngle = startingTurntableAngle + (Math.PI * 2 * frame / frameCount);
+          await captureFrame(exportModel, turntableAngle, canvas, context, bg);
           await videoSource.add(frame / EXPORT_SETTINGS.fps, 1 / EXPORT_SETTINGS.fps);
           const percent = Math.round((frame + 1) / frameCount * 100);
           exportButton.textContent = `Rendering ${percent}%`;
