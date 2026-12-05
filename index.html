@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3D Model Viewer</title>
   <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.1.0/model-viewer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -12,23 +13,23 @@
       height: 100%;
       margin: 0;
       overflow: hidden;
-      background: #111010;
+      background: transparent;
     }
     .viewer {
       position: relative;
       width: 100%;
       height: 100%;
       min-height: 180px;
-      background: #111010;
+      background: transparent;
     }
     model-viewer {
       display: block;
       width: 100%;
       height: 100%;
-      background: #111010;
-      --poster-color: #111010;
+      background: transparent;
+      --poster-color: transparent;
       --progress-bar-color: #777;
-      --progress-mask: #111010;
+      --progress-mask: transparent;
     }
     .message {
       position: absolute;
@@ -42,22 +43,172 @@
       pointer-events: none;
     }
     .message[hidden] { display: none; }
+    .export-ui {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font: 11px/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .export-button {
+      appearance: none;
+      border: 1px solid rgba(128,128,128,.45);
+      border-radius: 6px;
+      padding: 8px 11px;
+      color: #777;
+      background: rgba(255,255,255,.82);
+      font: inherit;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+    .export-button:hover { color: #222; border-color: #888; }
+    .export-button:disabled { opacity: .55; cursor: wait; }
+    .export-status { color: #888; text-shadow: 0 1px 3px rgba(255,255,255,.8); }
+    .export-status[hidden] { display: none; }
   </style>
 </head>
 <body>
   <main class="viewer" id="viewer">
     <div class="message" id="message" hidden></div>
+    <div class="export-ui" id="exportUI" hidden>
+      <span class="export-status" id="exportStatus" hidden></span>
+      <button class="export-button" id="exportButton" type="button">Export GIF</button>
+    </div>
   </main>
-
   <script>
     const host = document.getElementById('viewer');
     const message = document.getElementById('message');
     const params = new URLSearchParams(window.location.search);
     const modelUrl = params.get('model');
+    const exportUI = document.getElementById('exportUI');
+    const exportButton = document.getElementById('exportButton');
+    const exportStatus = document.getElementById('exportStatus');
 
     function showMessage(text) {
       message.textContent = text;
       message.hidden = false;
+    }
+
+    function waitForFrame() {
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+
+    function setStatus(text) {
+      exportStatus.textContent = text;
+      exportStatus.hidden = !text;
+    }
+
+    async function loadWorkerAsBlob() {
+      const workerURL = 'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js';
+      const response = await fetch(workerURL);
+      if (!response.ok) throw new Error('The GIF encoder worker could not be loaded.');
+      const workerSource = await response.text();
+      return URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+    }
+
+    async function captureFrame(model, outputCanvas, theta, phi, radius) {
+      model.cameraOrbit = `${theta}rad ${phi}rad ${radius}m`;
+      model.jumpCameraToGoal();
+      await waitForFrame();
+
+      const pngBlob = await model.toBlob({ mimeType: 'image/png' });
+      const bitmap = await createImageBitmap(pngBlob);
+      const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+      ctx.drawImage(bitmap, 0, 0, outputCanvas.width, outputCanvas.height);
+      bitmap.close();
+
+      // GIF supports binary transparency only. Use a reserved key color
+      // for transparent pixels so the model keeps a transparent background.
+      const image = ctx.getImageData(0, 0, outputCanvas.width, outputCanvas.height);
+      const pixels = image.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 128) {
+          pixels[i] = 0;
+          pixels[i + 1] = 255;
+          pixels[i + 2] = 1;
+        }
+        pixels[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+
+    async function exportRotation(model) {
+      if (!window.GIF) throw new Error('The GIF encoder did not load. Please reload the page and try again.');
+      if (!model.loaded) throw new Error('Wait until the 3D model has finished loading.');
+
+      exportButton.disabled = true;
+      exportButton.textContent = 'Preparing…';
+      setStatus('Preparing transparent GIF');
+
+      const previousAutoRotate = model.hasAttribute('auto-rotate');
+      const previousOrbit = model.getCameraOrbit();
+      const bounds = model.getBoundingClientRect();
+      const scale = 480 / Math.max(bounds.width, bounds.height);
+      const width = Math.max(1, Math.round(bounds.width * scale));
+      const height = Math.max(1, Math.round(bounds.height * scale));
+      const frameCount = 48;
+      const frameDelay = 100;
+      const outputCanvas = document.createElement('canvas');
+      outputCanvas.width = width;
+      outputCanvas.height = height;
+      let workerBlobURL = null;
+
+      try {
+        model.removeAttribute('auto-rotate');
+        model.cameraOrbit = previousOrbit.toString();
+        model.jumpCameraToGoal();
+        await waitForFrame();
+
+        workerBlobURL = await loadWorkerAsBlob();
+        const gif = new GIF({
+          workers: 2,
+          workerScript: workerBlobURL,
+          width,
+          height,
+          quality: 8,
+          repeat: 0,
+          transparent: 0x00ff01,
+          dither: false
+        });
+
+        for (let frame = 0; frame < frameCount; frame++) {
+          const theta = previousOrbit.theta + (Math.PI * 2 * frame / frameCount);
+          await captureFrame(model, outputCanvas, theta, previousOrbit.phi, previousOrbit.radius);
+          gif.addFrame(outputCanvas, { delay: frameDelay, copy: true });
+          setStatus(`Capturing frames ${frame + 1}/${frameCount}`);
+        }
+
+        setStatus('Encoding GIF…');
+        exportButton.textContent = 'Encoding…';
+        const gifBlob = await new Promise((resolve, reject) => {
+          gif.on('finished', resolve);
+          gif.on('progress', progress => setStatus(`Encoding GIF ${Math.round(progress * 100)}%`));
+          gif.on('abort', () => reject(new Error('GIF export was cancelled.')));
+          gif.render();
+        });
+
+        const downloadURL = URL.createObjectURL(gifBlob);
+        const link = document.createElement('a');
+        link.href = downloadURL;
+        link.download = 'notebook-rotation-transparent.gif';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadURL), 10000);
+        setStatus('GIF saved');
+      } finally {
+        model.cameraOrbit = previousOrbit.toString();
+        model.jumpCameraToGoal();
+        if (previousAutoRotate) model.setAttribute('auto-rotate', '');
+        if (workerBlobURL) URL.revokeObjectURL(workerBlobURL);
+        exportButton.disabled = false;
+        exportButton.textContent = 'Export GIF';
+        setTimeout(() => setStatus(''), 3500);
+      }
     }
 
     function loadModel(src) {
@@ -81,11 +232,24 @@
       model.setAttribute('shadow-intensity', '0.8');
       model.setAttribute('exposure', '1');
       model.setAttribute('interaction-prompt', 'none');
-      model.style.background = '#111010';
+      model.style.background = 'transparent';
 
+      model.addEventListener('load', () => { exportUI.hidden = false; }, { once: true });
       model.addEventListener('error', () => {
         showMessage('The 3D model could not be loaded. Check the model URL and file access settings.');
       }, { once: true });
+
+      exportButton.addEventListener('click', async () => {
+        try {
+          await exportRotation(model);
+        } catch (error) {
+          console.error(error);
+          setStatus(error.message || 'GIF export failed');
+          exportButton.disabled = false;
+          exportButton.textContent = 'Export GIF';
+          setTimeout(() => setStatus(''), 5000);
+        }
+      });
 
       host.insertBefore(model, message);
     }
